@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Buscador de Sedes y Centros de Infusión — CDMX Sur &amp; Santa Fe</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>🏥 Buscador de Sedes (Centros de Infusión) — CDMX</h1>
+      <p>Espacios comerciales, oficinas médicas y casas con uso de suelo (~250 m² + estacionamiento)</p>
+    </div>
+    <div class="preset-bar">
+      <button class="btn active" id="preset-santafe" onclick="applyPreset('santafe')">
+        🏢 Santa Fe (~250 m² + Estac.)
+      </button>
+      <button class="btn" id="preset-sur" onclick="applyPreset('sur')">
+        💰 Sur CDMX (Sedes Económicas)
+      </button>
+      <button class="btn" id="preset-all" onclick="applyPreset('all')">
+        🗺️ Todas
+      </button>
+      <button class="btn btn-primary" onclick="openAddModal()">
+        ➕ Agregar Sede Real
+      </button>
+    </div>
+  </header>
+
+  <section class="filters-panel">
+    <div class="field">
+      <label for="f-zone">Zona / Grupo</label>
+      <select id="f-zone" onchange="render()">
+        <option value="all">Todas las zonas</option>
+        <option value="santafe" selected>Santa Fe (Cuajimalpa / Á. Obregón)</option>
+        <option value="sur">Sur de la Ciudad (Tlalpan, Coyoacán, Á. Obregón)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-type">Tipo de espacio</label>
+      <select id="f-type" onchange="render()">
+        <option value="all">Todos</option>
+        <option value="Local Comercial">Local Comercial</option>
+        <option value="Oficina / Consultorio">Oficina / Consultorio</option>
+        <option value="Casa c/ Uso de Suelo">Casa c/ Uso de Suelo</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-max-price">Renta máxima (MXN)</label>
+      <input type="number" id="f-max-price" placeholder="Ej. 100000" step="1000" oninput="render()" />
+    </div>
+    <div class="field">
+      <label for="f-min-area">Superficie mínima (m²)</label>
+      <input type="number" id="f-min-area" value="200" step="10" oninput="render()" />
+    </div>
+    <div class="field">
+      <label for="f-max-area">Superficie máxima (m²)</label>
+      <input type="number" id="f-max-area" value="300" step="10" oninput="render()" />
+    </div>
+    <div class="field">
+      <label for="f-parking">Estacionamientos mín.</label>
+      <select id="f-parking" onchange="render()">
+        <option value="0">Cualquiera</option>
+        <option value="2">2+ cajones</option>
+        <option value="3">3+ cajones</option>
+        <option value="4" selected>4+ cajones</option>
+        <option value="5">5+ cajones</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-sort">Ordenar por</label>
+      <select id="f-sort" onchange="render()">
+        <option value="price-asc">Más barato primero</option>
+        <option value="price-m2">Mejor precio / m²</option>
+        <option value="area-250">Más cercano a 250 m²</option>
+        <option value="total-asc">Menor costo total (renta+mant.)</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="portals-bar">
+    <div class="portals-info">
+      <strong>🔎 Buscar locales, oficinas y casas con uso de suelo en vivo:</strong>
+    </div>
+    <div class="portals-links" id="portal-links"></div>
+  </section>
+
+  <main class="workspace">
+    <section class="listings-pane">
+      <div class="results-header">
+        <h2 id="results-count">Cargando opciones...</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-sm" onclick="exportData()">⬇️ Exportar JSON</button>
+          <label class="btn btn-sm" style="cursor:pointer;">
+            ⬆️ Importar JSON
+            <input type="file" accept=".json" onchange="importData(event)" style="display:none;" />
+          </label>
+        </div>
+      </div>
+      <div class="cards-grid" id="cards-grid"></div>
+    </section>
+
+    <section class="map-pane">
+      <div id="map"></div>
+    </section>
+  </main>
+
+  <section class="compare-section" id="compare-section" style="display:none;">
+    <div class="compare-header">
+      <h2 style="margin:0; font-size:1.05rem;">📊 Comparador de Sedes (<span id="compare-count">0</span>/4)</h2>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-sm btn-primary" onclick="downloadCompareCSV()">⬇️ Descargar comparativa (CSV)</button>
+        <button class="btn btn-sm" onclick="clearCompare()">Limpiar comparación</button>
+      </div>
+    </div>
+    <div class="compare-table-wrap" id="compare-table-wrap"></div>
+  </section>
+
+  <!-- Modal Agregar Sede -->
+  <div class="modal-backdrop" id="add-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 style="margin:0; font-size:1.1rem;">➕ Agregar espacio candidato para Sede</h2>
+        <button class="btn btn-sm" onclick="closeAddModal()">✕</button>
+      </div>
+      <form id="add-form" onsubmit="saveNewProperty(event)">
+        <div class="form-grid">
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>Título del anuncio *</label>
+            <input type="text" id="n-title" required placeholder="Ej. Local 250 m² Planta Baja en Santa Fe" />
+          </div>
+          <div class="field">
+            <label>Zona *</label>
+            <select id="n-zone">
+              <option value="santafe">Santa Fe</option>
+              <option value="sur">Sur CDMX</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Alcaldía *</label>
+            <input type="text" id="n-alcaldia" required placeholder="Ej. Cuajimalpa / Tlalpan" />
+          </div>
+          <div class="field">
+            <label>Colonia *</label>
+            <input type="text" id="n-colonia" required placeholder="Ej. Santa Fe / Toriello Guerra" />
+          </div>
+          <div class="field">
+            <label>Tipo de espacio</label>
+            <select id="n-type">
+              <option value="Local Comercial">Local Comercial</option>
+              <option value="Oficina / Consultorio">Oficina / Consultorio</option>
+              <option value="Casa c/ Uso de Suelo">Casa c/ Uso de Suelo</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Uso de suelo</label>
+            <input type="text" id="n-uso" placeholder="Ej. Salud / Comercial / Oficinas" />
+          </div>
+          <div class="field">
+            <label>Accesibilidad</label>
+            <input type="text" id="n-acc" placeholder="Ej. Planta baja / Elevador camillero" />
+          </div>
+          <div class="field">
+            <label>Renta mensual (MXN) *</label>
+            <input type="number" id="n-price" required min="1000" step="500" />
+          </div>
+          <div class="field">
+            <label>Mantenimiento (MXN)</label>
+            <input type="number" id="n-maint" value="0" min="0" step="100" />
+          </div>
+          <div class="field">
+            <label>Superficie (m²) *</label>
+            <input type="number" id="n-area" required min="20" />
+          </div>
+          <div class="field">
+            <label>Estacionamientos *</label>
+            <input type="number" id="n-parking" required min="0" value="4" />
+          </div>
+          <div class="field">
+            <label>Baños</label>
+            <input type="number" id="n-baths" value="3" min="1" step="0.5" />
+          </div>
+          <div class="field">
+            <label>Latitud (opcional)</label>
+            <input type="number" id="n-lat" step="0.0001" placeholder="19.3592" />
+          </div>
+          <div class="field">
+            <label>Longitud (opcional)</label>
+            <input type="number" id="n-lng" step="0.0001" placeholder="-99.2755" />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>URL del anuncio (Spot2, Inmuebles24, Lamudi, etc.)</label>
+            <input type="url" id="n-url" placeholder="https://..." />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>URLs de imágenes (separadas por coma)</label>
+            <textarea id="n-images" rows="2" placeholder="https://.../foto1.jpg, https://.../foto2.jpg"></textarea>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>Pros / Notas clínicas (separados por coma)</label>
+            <input type="text" id="n-pros" placeholder="Ej. Rampa acceso, espacio para 8 sillones, toma trifásica" />
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+          <button type="button" class="btn" onclick="closeAddModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Sede</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Lightbox de Imagen -->
+  <div class="modal-backdrop" id="lightbox-modal" onclick="closeLightbox()">
+    <div class="modal" style="max-width:900px; text-align:center;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <span id="lightbox-caption" style="font-weight:600;"></span>
+        <button class="btn btn-sm" onclick="closeLightbox()">✕</button>
+      </div>
+      <img id="lightbox-img" class="lightbox-img" src="" alt="Vista ampliada" />
+    </div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
